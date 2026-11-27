@@ -56,14 +56,14 @@ For complex tasks (e.g., "build an LWC that calls Apex with integration"), read 
 
 1. **Bulkify all Apex** — no SOQL/DML inside loops. Handle 200+ records in triggers.
 2. **Governor limits** — 100 SOQL (sync), 150 DML, 50k rows, 10s CPU, 6 MB heap.
-3. **One trigger per object** — handler class with `switch on Trigger.operationType`.
+3. **One trigger per object** — custom triggers dispatch through `TriggerFactory`; handlers implement `TriggerInterface` and use `APH_<Object>TriggerHandler` naming.
 4. **Security** — `with sharing` on classes, `WITH SECURITY_ENFORCED` in SOQL, `Security.stripInaccessible()` for DML.
 5. **Testing** — 200-record bulk tests, positive/negative/edge, `@TestSetup`, `Test.startTest()`/`Test.stopTest()`.
 6. **Error handling** — try-catch on DML, `AuraHandledException` for LWC, `Database.insert(records, false)` for partial success.
 7. **Latest GA API version** (currently 66.0) on all new metadata. Update when Salesforce releases a new version.
 8. **Always include `-meta.xml`** for classes, triggers, LWC.
 9. **Use `sf` CLI** (not deprecated `sfdx`).
-10. **Layered architecture** — Trigger → Handler → Service → Selector.
+10. **Layered architecture** — Trigger → TriggerFactory / TriggerInterface Handler → Service → Selector.
 
 ---
 
@@ -117,7 +117,7 @@ These are the most common AI mistakes in Salesforce code. For full code examples
 
 | Element | Convention | Example |
 |---|---|---|
-| Classes | PascalCase + suffix | `AccountTriggerHandler`, `OrderService`, `ContactSelector` |
+| Classes | PascalCase + suffix | `APH_AccountTriggerHandler`, `OrderService`, `ContactSelector` |
 | Test Classes | PascalCase + `Test` | `AccountServiceTest` |
 | Methods | camelCase, verb-first | `getAccountsByIds()`, `calculateTotal()` |
 | Variables | camelCase | `accountList`, `totalRevenue` |
@@ -197,7 +197,7 @@ For full async patterns, see [references/apex-patterns.md](references/apex-patte
 8. Null-check query results, `Map.get()` returns, parent relationship fields
 9. Guard DML with `!list.isEmpty()`
 10. Use `with sharing` on user-facing classes, `inherited sharing` on utilities
-11. Use `switch on Trigger.operationType` in handlers
+11. Dispatch custom triggers through `TriggerFactory.createAndExecuteHandler(...)`; implement all applicable `TriggerInterface` methods
 12. Never hardcode IDs — use `Schema.describe`, Custom Metadata, or Custom Labels
 13. Prefer `Assert.areEqual()` (modern Assert class) over `System.assertEquals()` for new code
 14. Test methods use Arrange-Act-Assert with descriptive names
@@ -271,7 +271,7 @@ force-app/main/default/
 └── labels/
 ```
 
-**Architecture:** Trigger (thin) → Handler (routing, recursion guard) → Service (business logic, DML) → Selector (SOQL, `with sharing`)
+**Architecture:** Trigger (thin) → TriggerFactory / `TriggerInterface` handler (routing, bypass, recursion guard) → Service (business logic, DML) → Selector (SOQL, `with sharing`)
 
 ---
 

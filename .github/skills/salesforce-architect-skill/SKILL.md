@@ -60,7 +60,7 @@ For complex tasks (e.g., "design a multi-cloud architecture with integrations"),
 2. **Standard Before Custom** — Recommend declarative solutions (Flows, formulas, validation rules) before custom Apex or external tools.
 3. **Security by Design** — OWD set to most restrictive, permission sets over profiles, FLS on sensitive fields, OAuth for all API integrations.
 4. **Design for Scale** — Account for LDV (>1M records), data skew, and API limits from day one.
-5. **One Trigger Per Object** — Layered architecture: Trigger → Handler → Service → Selector.
+5. **One Trigger Per Object** — custom triggers dispatch through `TriggerFactory` and interface handlers; layered architecture: Trigger → TriggerFactory / TriggerInterface Handler → Service → Selector.
 6. **Integration Documentation** — Every integration must document: data ownership, direction, timing, volume, error handling, auth, rate limits, idempotency, rollback.
 7. **Environment Strategy** — Define Dev → QA → UAT → Staging → Production with source control and CI/CD.
 8. **Latest GA API Version** — All new metadata must use the latest GA API version (currently 66.0). Update when Salesforce releases a new version.

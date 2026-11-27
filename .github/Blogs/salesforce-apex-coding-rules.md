@@ -6,7 +6,7 @@
 document_id: "RULESET_APEX_CODING_STANDARDS"
 status: "Published"
 classification: "Public"
-last_updated: "2026-02-24"
+last_updated: "2026-11-27"
 audience: [Developers, AI_Assistants, Vibe_Coders]
 usage: "Drop into .github/copilot-instructions.md, .cursor/rules/, .cursorrules, AGENTS.md, or any AI coding tool's instruction layer"
 ---
@@ -94,7 +94,8 @@ RULES:
 - Constants: UPPER_SNAKE_CASE → MAX_RETRY_COUNT, DEFAULT_PAGE_SIZE, API_VERSION
 - Test Classes: [ClassName]Test → CaseRoutingHandlerTest, AccountServiceTest
 - Triggers: [ObjectName]Trigger → CaseTrigger, LeadTrigger, AccountTrigger
-- Trigger Handlers: [ObjectName]TriggerHandler → CaseTriggerHandler, LeadTriggerHandler
+- Trigger Handlers: APH_[ObjectName]TriggerHandler for custom team handlers
+    → APH_CaseTriggerHandler, APH_LeadTriggerHandler, APH_AccountTriggerHandler
 - Batch Classes: [Purpose]Batch → AccountCleanupBatch, LeadScoringBatch
 - Schedulable Classes: [Purpose]Scheduler or [Purpose]Schedule → DailyLeadScoringScheduler
 - Queueable Classes: [Purpose]Queueable → CaseEscalationQueueable
@@ -266,28 +267,35 @@ RULES:
 ```
 RULES:
 - ONE trigger per object. No exceptions. Multiple triggers on the same object have unpredictable execution order.
-- Triggers must be logic-free. The trigger body should ONLY call a handler class. No business logic in the trigger file itself.
-- Use the Handler Pattern:
+- Triggers must be logic-free. The trigger body must only dispatch through the framework. No business logic in the trigger file itself.
+- PREFERENCE: custom triggers must use the interface-based framework pattern:
+    - Custom handlers implement TriggerInterface.
+    - Custom handlers use APH_<ObjectName>TriggerHandler naming.
+    - Triggers dispatch only through TriggerFactory.createAndExecuteHandler().
+- Mandatory trigger structure:
     trigger AccountTrigger on Account (before insert, before update, after insert, after update, before delete, after delete, after undelete) {
-        AccountTriggerHandler handler = new AccountTriggerHandler();
-        handler.run();
+        TriggerFactory.createAndExecuteHandler(APH_AccountTriggerHandler.class);
     }
-- The handler class should implement a framework or at minimum dispatch by trigger context:
+- The TriggerInterface contract dispatches by trigger context:
     - before insert → beforeInsert(List<SObject> newRecords)
-    - before update → beforeUpdate(Map<Id, SObject> oldMap, Map<Id, SObject> newMap)
+    - before update → beforeUpdate(Map<Id, SObject> newMap, Map<Id, SObject> oldMap)
     - after insert → afterInsert(Map<Id, SObject> newMap)
-    - after update → afterUpdate(Map<Id, SObject> oldMap, Map<Id, SObject> newMap)
+    - after update → afterUpdate(Map<Id, SObject> newMap, Map<Id, SObject> oldMap)
     - before delete → beforeDelete(Map<Id, SObject> oldMap)
     - after delete → afterDelete(Map<Id, SObject> oldMap)
     - after undelete → afterUndelete(Map<Id, SObject> newMap)
+- Custom handlers must implement every applicable TriggerInterface method. An unused method remains implemented and may be empty.
+- Never instantiate or directly call handler methods from a custom trigger.
+- TriggerFactory remains the central routing and bypass authority. Reuse existing bypass mechanisms; do not scatter bypass checks into handlers.
+- Direct legacy handler calls such as handler.handleBeforeInsert(Trigger.new) are prohibited for new work and should be replaced during incremental migration.
+- Managed-package and third-party-package triggers are not to be bulk rewritten or modified unless a supported framework integration exists.
 - Always use Trigger.new, Trigger.old, Trigger.newMap, Trigger.oldMap — never re-query records that are already in context.
 - Never access Trigger.old or Trigger.new by integer index (e.g., Trigger.new[0]) — iterate the list instead. Note: using Trigger.newMap.get(id) or Trigger.oldMap.get(id) is perfectly fine and idiomatic (PMD: AvoidDirectAccessTriggerMap).
-- Implement recursion prevention (static Boolean flag or static Set<Id>) to avoid re-entrant trigger execution.
+- Implement recursion prevention with a static Set<Id> so individual records can be prevented from re-entry without blocking unrelated records or later batches.
 - Always check Trigger.isExecuting to validate context.
 - Never perform callouts from triggers directly — use @future(callout=true) or Queueable with Database.AllowsCallouts.
-- Triggers should be bypassable via Custom Metadata or a static utility for data migration and admin operations:
-    if (TriggerConfig__mdt.getInstance('AccountTrigger')?.Is_Active__c != false) { handler.run(); }
-- Always filter records that actually changed before processing: 
+- Preserve framework-provided bypasses for data migration and admin operations. Configure bypasses in TriggerFactory or existing framework configuration, not in every handler.
+- Always filter records that actually changed before processing:
     for (Account a : (List<Account>)Trigger.new) {
         Account old = (Account)Trigger.oldMap.get(a.Id);
         if (a.Status__c != old.Status__c) { changedRecords.add(a); }
@@ -300,7 +308,7 @@ RULES:
 
 ```
 RULES:
-- Follow Separation of Concerns: Trigger → Handler → Service → Selector → Domain.
+- Follow Separation of Concerns: Trigger → TriggerFactory / TriggerInterface Handler → Service → Selector → Domain.
 - Service classes contain business logic. They should be stateless and have static methods.
 - Selector classes contain all SOQL queries for a specific SObject. Centralize queries for reuse and maintainability.
 - Domain classes encapsulate behavior on a collection of records (if using fflib pattern).
@@ -422,10 +430,16 @@ RULES:
 RULES:
 - Every Apex class must have a corresponding test class.
 - Test classes must use the @isTest annotation at the class level.
+- Tests must be independent and deterministic; do not depend on existing org data or org configuration.
+- Prefer test data factories; create Users, Profiles, Record Types, and data in test context where needed.
+- Use meaningful, domain-specific assertions. Do not assert only that limits or coverage changed.
+- Test both positive and negative paths, plus bulk operations (at least 200 records for trigger scenarios), boundaries, and permission behavior.
+- All callouts must be mocked with HttpCalloutMock and Test.setMock().
+- Avoid @SeeAllData=true unless explicitly justified and documented for a scenario that cannot be created in test context.
 - Target minimum 95% code coverage (not just 75% — that's the deployment minimum, not the quality bar).
 - 100% coverage for all critical business logic paths.
 - Use @testSetup to create test data shared across test methods. This improves test performance.
-- NEVER use @SeeAllData=true. Ever. Tests must create their own data.
+- NEVER use @SeeAllData=true by default. Tests must create their own data.
     - Exception: only when testing against standard objects that cannot be created in test context (e.g., some Knowledge article scenarios, ConnectApi). Document the reason.
 - Test methods annotated @isTest or using testMethod keyword MUST reside in a class annotated @isTest. Test methods in non-test classes cause deployment failures (PMD: TestMethodsMustBeInTestClasses).
 - Test method naming convention: test_[methodName]_[scenario]_[expectedResult]
@@ -456,6 +470,10 @@ RULES:
 - Use Test.isRunningTest() ONLY as a last resort (prefer dependency injection or Custom Metadata bypasses).
 - Mock callouts using HttpCalloutMock and Test.setMock().
 - Mock email services using standard test patterns.
+- Run Gearset PMD validation for test classes with:
+    sf code-analyzer run --rule-selector pmd --target "<TestClass>.cls" -v table
+- Address test failures against ApexUnitTestShouldNotUseSeeAllDataTrue, ExcessiveParameterList,
+    CyclomaticComplexity, NcssCount, and OneDeclarationPerLine. Report PMD as not verified if tooling is unavailable.
 - Create utility test data factory class (TestDataFactory) for reusable test record creation:
     public class TestDataFactory {
         public static Account createAccount(Boolean doInsert) { ... }

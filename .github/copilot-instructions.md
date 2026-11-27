@@ -62,8 +62,8 @@ Each skill has a `references/` directory with deep-dive guides. Read the ones ma
 
 ## Architecture
 
-- Layer order: **Trigger → Handler → Service → Selector**. Triggers are logic-free; all business logic lives in Service classes.
-- **One trigger per object**. Trigger body calls only a handler class — no inline logic.
+- Layer order: **Trigger → TriggerFactory / TriggerInterface Handler → Service → Selector**. Triggers are logic-free; all business logic lives in Service classes.
+- **One trigger per object**. For custom triggers, the body calls only `TriggerFactory.createAndExecuteHandler(...)` and handlers implement `TriggerInterface`; use `APH_<Object>TriggerHandler` naming.
 - Service classes are stateless with static methods. Selector classes centralize all SOQL per SObject.
 - Use `with sharing` on every class by default. Only use `without sharing` with a documented reason. Use `inherited sharing` for utility/library classes.
 
@@ -94,7 +94,7 @@ Each skill has a `references/` directory with deep-dive guides. Read the ones ma
 - Constants: `UPPER_SNAKE_CASE` → `MAX_RETRY_COUNT`
 - Booleans: prefix with `is`, `has`, `should`, `can` → `isActive`, `hasEmail`
 - Maps: `[value]By[Key]` → `contactsByAccountId`
-- Triggers: `[Object]Trigger` → `AccountTrigger`. Handlers: `[Object]TriggerHandler`
+- Triggers: `[Object]Trigger` → `AccountTrigger`. Custom handlers: `APH_[Object]TriggerHandler`
 - LWC folders: `camelCase` → `caseRoutingList`. HTML tags: `kebab-case` → `<c-case-routing-list>`
 - LWC events: **lowercase only** → `'itemselected'`. Handlers: `handle[Event]` → `handleItemSelected`
 

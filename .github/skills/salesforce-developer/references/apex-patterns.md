@@ -19,77 +19,55 @@
 
 ## Trigger Patterns
 
-### Trigger Handler with Recursion Prevention
+### Interface-Based Trigger Factory Pattern
 
-Use a `Set<Id>` to track processed records — NOT a static `Boolean`. A Boolean flag blocks the 
-trigger from processing any records after the first batch, breaking bulk operations.
+For custom Salesforce development, this repository prefers the interface-based trigger pattern.
+Keep one logic-free trigger per object and route all dispatch through `TriggerFactory`.
+Custom handlers use the team naming convention `APH_<ObjectName>TriggerHandler` and implement
+`TriggerInterface`.
 
 ```apex
-public class AccountTriggerHandler {
-    private static Set<Id> processedIds = new Set<Id>();
-
-    public void run() {
-        switch on Trigger.operationType {
-            when BEFORE_INSERT  { beforeInsert(Trigger.new); }
-            when BEFORE_UPDATE  { beforeUpdate(Trigger.new, Trigger.oldMap); }
-            when AFTER_INSERT   { afterInsert(getUnprocessedRecords(Trigger.new)); }
-            when AFTER_UPDATE   { afterUpdate(getUnprocessedRecords(Trigger.new), Trigger.oldMap); }
-            when BEFORE_DELETE  { beforeDelete(Trigger.old); }
-            when AFTER_DELETE   { afterDelete(Trigger.old); }
-            when AFTER_UNDELETE { afterUndelete(Trigger.new); }
-        }
-    }
-
-    private List<Account> getUnprocessedRecords(List<Account> records) {
-        List<Account> unprocessed = new List<Account>();
-        for (Account acc : records) {
-            if (!processedIds.contains(acc.Id)) {
-                unprocessed.add(acc);
-                processedIds.add(acc.Id);
-            }
-        }
-        return unprocessed;
-    }
-
-    private void beforeInsert(List<Account> newRecords) {
-        // Field defaults, validations, stamp fields
-    }
-
-    private void beforeUpdate(List<Account> newRecords, Map<Id, Account> oldMap) {
-        // Only process changed records
-        List<Account> changed = new List<Account>();
-        for (Account acc : newRecords) {
-            Account old = oldMap.get(acc.Id);
-            if (acc.Industry != old.Industry || acc.AnnualRevenue != old.AnnualRevenue) {
-                changed.add(acc);
-            }
-        }
-        if (!changed.isEmpty()) {
-            AccountService.recalculateRatings(changed);
-        }
-    }
-
-    private void afterInsert(List<Account> newRecords) {
-        // Create related records, send notifications
-    }
-
-    private void afterUpdate(List<Account> newRecords, Map<Id, Account> oldMap) {
-        // Cross-object updates, platform events
-    }
-
-    private void beforeDelete(List<Account> oldRecords) {
-        // Prevent deletion validations
-    }
-
-    private void afterDelete(List<Account> oldRecords) {
-        // Cleanup related data
-    }
-
-    private void afterUndelete(List<Account> newRecords) {
-        // Restore related data
-    }
+trigger AccountTrigger on Account (
+    before insert,
+    before update,
+    before delete,
+    after insert,
+    after update,
+    after delete,
+    after undelete
+) {
+    TriggerFactory.createAndExecuteHandler(APH_AccountTriggerHandler.class);
 }
 ```
+
+```apex
+public class APH_AccountTriggerHandler implements TriggerInterface {
+    public void beforeInsert(List<SObject> newRecords) {
+        AccountService.applyDefaults((List<Account>) newRecords);
+    }
+
+    public void beforeUpdate(Map<Id, SObject> newRecords, Map<Id, SObject> oldRecords) {
+        AccountService.recalculateChanged(newRecords, oldRecords);
+    }
+
+    public void beforeDelete(Map<Id, SObject> oldRecords) {}
+    public void afterInsert(Map<Id, SObject> newRecords) {}
+    public void afterUpdate(Map<Id, SObject> newRecords, Map<Id, SObject> oldRecords) {}
+    public void afterDelete(Map<Id, SObject> oldRecords) {}
+    public void afterUndelete(Map<Id, SObject> newRecords) {}
+}
+```
+
+The trigger must not instantiate a handler or call handler methods directly. `TriggerFactory`
+is the central routing and bypass authority. Unused interface methods remain implemented and
+may be empty. Preserve existing bypass configuration rather than adding bypass checks to handlers.
+
+Use a `Set<Id>` for recursion prevention when individual record re-entry must be allowed while
+processing later records. Do not use a static `Boolean`, which can block an entire subsequent batch.
+
+Managed-package and third-party triggers are an incremental-migration exception: do not modify
+them unless a supported framework integration is available. Consolidate custom duplicate triggers
+one object at a time and preserve package integrations.
 
 ### Trigger Context Variables
 
@@ -792,6 +770,9 @@ insert record2;
 ```
 
 ### Generic Trigger Handler Using sObject
+
+> The virtual-handler implementation below is a legacy/reference pattern. For new custom
+> development, prefer the interface-based `TriggerFactory` / `TriggerInterface` pattern above.
 
 ```apex
 // A generic trigger handler that works with any sObject type
